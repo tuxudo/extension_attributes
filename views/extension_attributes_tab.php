@@ -1,14 +1,4 @@
-<div id="lister" style="font-size: large;">
-    <a href="/show/listing/extension_attributes/extension_attributes" title="List">
-        <i class="btn btn-default tab-btn fa fa-list-alt pull-right"></i>
-    </a>
-</div>
-<div id="report_btn" style="font-size: large; float: right;">
-    <a href="/show/report/extension_attributes/extension_attributes" title="Report">
-        <i class="btn btn-default tab-btn fa fa-bar-chart-o"></i>
-    </a>
-</div>
-<h2><i class="fa fa-list-check"></i> <span data-i18n="extension_attributes.extension_attributes"></span></h2>
+<h2><span data-i18n="extension_attributes.extension_attributes"></span></h2>
 
 <div id="extension_attributes-tab"></div>
 
