@@ -1,10 +1,10 @@
-i18n_title: extension_attributes.report
+i18n_title: extension_attributes.extension_attributes
 not_null_column: extension_attributes.displayname
 table:
   - column: machine.computer_name
     i18n_header: listing.computername
     formatter: clientDetail
-    tab_link: tab_extension_attributes-tab
+    tab_link: extension_attributes-tab
   - column: reportdata.serial_number
     i18n_header: serial
   - i18n_header: extension_attributes.displayname

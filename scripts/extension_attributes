@@ -8,17 +8,24 @@ import string
 import re
 from xml.etree import cElementTree as ElementTree
 
+sys.path.insert(0, '/usr/local/munki')
 sys.path.insert(0, '/usr/local/munkireport')
 
 from munkilib import FoundationPlist
 from munkilib import utils
-from Foundation import CFPreferencesCopyAppValue
+from Foundation import CFPreferencesCopyAppValue, NSData
 
 def process_ea_xml(ea_xml):
     
     tree = ElementTree.parse(ea_xml)
     root = tree.getroot()
     xmldict = XmlDictConfig(root)
+    
+    # Check if scriptContentsMac key exists
+    if 'scriptContentsMac' not in xmldict:
+        # Return None to skip this file (don't add empty dict to results)
+        return None
+    
     script_contents = xmldict['scriptContentsMac'].replace("\r", "").rstrip()
 
     # Check if sudo is being used in script and throw warning
@@ -27,30 +34,50 @@ def process_ea_xml(ea_xml):
 
     proc = subprocess.Popen(script_contents, shell=True, bufsize=-1, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     (output, unused_error) = proc.communicate()
-
+    
     ea_item = {}
     ea_item['jamf_ea'] = True
-    ea_item['displayname'] = xmldict['displayName']
+    ea_item['displayname'] = xmldict.get('displayName', '')
+    
+    # Decode output if it's bytes
+    if isinstance(output, bytes):
+        output = output.decode('utf-8', errors='ignore')
+    result_text = remove_all('</result>', remove_all('<result>', output)).strip()
+    
+    # Store result as NSData (base64) to match old format
+    # Convert string to bytes, then to NSData
+    if isinstance(result_text, str):
+        result_bytes = result_text.encode('utf-8')
+    else:
+        result_bytes = result_text
+    ea_item['result'] = NSData.dataWithBytes_length_(result_bytes, len(result_bytes))
 
-    if 'displayincategory' in ea_item:
-        ea_item['displayincategory'] = xmldict['displayInCategory']
-    if 'dataType' in ea_item:
-        ea_item['datatype'] = xmldict['dataType']
-        
-    ea_item['result'] = remove_all('</result>', remove_all('<result>', output)).strip()
+    # Only return if we have at least a displayname
+    if not ea_item.get('displayname'):
+        return None
 
     return ea_item
 
 class XmlListConfig(list):
     def __init__(self, aList):
         for element in aList:
-            if len(element):
+            if element is not None:
+                element_len = len(element)
                 # treat like dict
-                if len(element) == 1 or element[0].tag != element[1].tag:
+                if element_len == 0 or element_len == 1:
                     self.append(XmlDictConfig(element))
-                # treat like list
-                elif element[0].tag == element[1].tag:
-                    self.append(XmlListConfig(element))
+                elif element_len > 1:
+                    # Check if first two tags are the same
+                    try:
+                        if element[0].tag == element[1].tag:
+                            # treat like list
+                            self.append(XmlListConfig(element))
+                        else:
+                            # treat like dict
+                            self.append(XmlDictConfig(element))
+                    except (IndexError, AttributeError):
+                        # If we can't access element[1], treat as dict
+                        self.append(XmlDictConfig(element))
             elif element.text:
                 text = element.text.strip()
                 if text:
@@ -75,22 +102,56 @@ class XmlDictConfig(dict):
         if list(parent_element.items()):
             self.update(dict(list(parent_element.items())))
         for element in parent_element:
-            if len(element):
+            if element is not None:
                 # treat like dict - we assume that if the first two tags
                 # in a series are different, then they are all different.
-                if len(element) == 1 or element[0].tag != element[1].tag:
+                element_len = len(element)
+                if element_len == 0:
+                    # Element with no children - check for text content or attributes
+                    if list(element.items()):
+                        # Has attributes
+                        self.update({element.tag: dict(list(element.items()))})
+                    elif element.text:
+                        # Has text content - add it directly
+                        text = element.text.strip()
+                        if text:
+                            self.update({element.tag: text})
+                elif element_len == 1:
                     aDict = XmlDictConfig(element)
-                # treat like list - we assume that if the first two tags
-                # in a series are the same, then the rest are the same.
-                else:
-                    # here, we put the list in dictionary; the key is the
-                    # tag name the list elements all share in common, and
-                    # the value is the list itself 
-                    aDict = {element[0].tag: XmlListConfig(element)}
-                # if the tag has attributes, add those to the dict
-                if list(element.items()):
-                    aDict.update(dict(list(element.items())))
-                self.update({element.tag: aDict})
+                    # if the tag has attributes, add those to the dict
+                    if list(element.items()):
+                        aDict.update(dict(list(element.items())))
+                    self.update({element.tag: aDict})
+                elif element_len > 1:
+                    # Check if first two tags are different
+                    try:
+                        if element[0].tag != element[1].tag:
+                            aDict = XmlDictConfig(element)
+                            # if the tag has attributes, add those to the dict
+                            if list(element.items()):
+                                aDict.update(dict(list(element.items())))
+                            self.update({element.tag: aDict})
+                        else:
+                            # treat like list - we assume that if the first two tags
+                            # in a series are the same, then the rest are the same.
+                            # here, we put the list in dictionary; the key is the
+                            # tag name the list elements all share in common, and
+                            # the value is the list itself 
+                            aList = XmlListConfig(element)
+                            # if the tag has attributes, add those to the dict
+                            if list(element.items()):
+                                # Create a dict to hold both the list and attributes
+                                aDict = {element[0].tag: aList}
+                                aDict.update(dict(list(element.items())))
+                                self.update({element.tag: aDict})
+                            else:
+                                self.update({element.tag: {element[0].tag: aList}})
+                    except (IndexError, AttributeError):
+                        # If we can't access element[1], treat as dict
+                        aDict = XmlDictConfig(element)
+                        if list(element.items()):
+                            aDict.update(dict(list(element.items())))
+                        self.update({element.tag: aDict})
             # this assumes that if you've got an attribute in a tag,
             # you won't be having any text. This may or may not be a 
             # good idea -- time will tell. It works for the way we are
@@ -100,7 +161,7 @@ class XmlDictConfig(dict):
             # finally, if there are no child tags and no attributes, extract
             # the text
             else:
-                self.update({element.tag: element.text})      
+                self.update({element.tag: element.text})   
 
 def remove_all(substr, string):
     try:
@@ -114,13 +175,14 @@ def main():
     """Main"""
 
     result = []
-
+    
     # Load and clean existing cache file of Jamf EAs
     cachedir = '%s/cache' % os.path.dirname(os.path.realpath(__file__))
     if os.path.isfile(os.path.join(cachedir, 'extension_attributes.plist')):
         ea_cache = FoundationPlist.readPlist(os.path.join(cachedir, 'extension_attributes.plist'))
         for e_a in ea_cache:
-            if "jamf_ea" in e_a and e_a["jamf_ea"]is True:
+            # Skip Jamf EAs (they'll be regenerated) and empty dicts
+            if ("jamf_ea" in e_a and e_a["jamf_ea"] is True) or not e_a:
                 continue
             else:
                 result.append(e_a)
@@ -131,12 +193,15 @@ def main():
         for filename in os.listdir(path):
             if not filename.endswith('.xml') and not filename.endswith('.XML'): continue
             script = os.path.join(path, filename)
-
+            
             try:
                 # Verify permissions of Jamf ea.xml file
                 utils.verifyFileOnlyWritableByMunkiAndRoot(script)
-                result.append(process_ea_xml(script))
-
+                ea_result = process_ea_xml(script)
+                # Only append if result is not None (skip files with missing keys)
+                if ea_result is not None:
+                    result.append(ea_result)
+                
             except utils.VerifyFilePermissionsError as e:
                 msg = (
                     "   Skipping execution due to failed file permissions verification: %s\n%s" % (script, str(e))

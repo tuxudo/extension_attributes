@@ -1,6 +1,7 @@
 <?php
 
 return array(
+    'icon' => 'fa-list-check',
     'client_tabs' => array(
         'extension_attributes-tab' => array('view' => 'extension_attributes_tab', 'i18n' => 'extension_attributes.extension_attributes', 'badge' => 'extension_attributes-cnt'),
     ),
