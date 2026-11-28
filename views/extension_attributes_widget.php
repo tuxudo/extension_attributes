@@ -8,7 +8,7 @@
 <?php foreach( $attributeList as $string):?>
 <div class="col-lg-4 col-md-6">
     <div class="panel panel-default extension-attributes-widget" data-ident="<?php echo $string;?>">
-        <div class="panel-heading" data-container="body">
+        <div class="panel-heading" data-container="body" title="Extension attribute name and client count.">
             <h3 class="panel-title"><i class="fa fa-qrcode"></i> <span></span></h3>
         </div>
         <div class="list-group scroll-box"></div>
@@ -26,18 +26,26 @@ $(document).on('appReady', function(){
     // Compile list of attributes
     $('.extension-attributes-widget').each(function(){
 
-        var attributeName = $(this).data('ident');
+        var attributeName = $(this).data('ident') || '';
+        // Empty ident = summary of all attributes (see attributesWidget)
+        var titleText = attributeName
+            ? attributeName
+            : i18n.t('extension_attributes.extension_attributes');
+
         // Set tooltip
         $(this).find('div.panel-heading')
-            .attr('title', i18n.t('extension_attributes.extension_attributes', {attribute: attributeName}))
-            .tooltip();
+            .attr('data-toggle', 'tooltip')
+            .attr('data-placement', 'top')
+            .attr('title', titleText)
+            .tooltip({placement: 'top', container: 'body'});
 
         // Create url
-        var url = appUrl + '/show/listing/extension_attributes/extension_attributes/#' + attributeName;
+        var url = appUrl + '/show/listing/extension_attributes/extension_attributes/'
+            + (attributeName ? '#' + mr.listingPhraseHash(attributeName) : '');
 
         // Set title
         $(this).find('.panel-title span')
-            .text(i18n.t('extension_attributes.widget_header') +" — "+attributeName)
+            .text(titleText)
             .after('<a href="'+url+'" class="btn btn-xs pull-right"><i class="fa fa-list"></i></a>');
 
         // Add to attribute list
@@ -67,7 +75,7 @@ $(document).on('appReady', function(){
                     if (d.result){
                         attribute.list.append($('<a>')
                             .addClass('list-group-item')
-                            .attr('href', appUrl + '/show/listing/extension_attributes/extension_attributes/#' + attribute.name)
+                            .attr('href', appUrl + '/show/listing/extension_attributes/extension_attributes/#' + mr.listingPhraseHash(attribute.name))
                             .text(d.result)
                             .append($('<span>')
                                 .addClass('badge pull-right')
